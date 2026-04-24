@@ -3,6 +3,12 @@
 
 #include <iostream>
 #include <utility>
+#include <vector>
+#include <random>
+
+// Simple client state
+static std::vector<std::string> view; // what we read from PrintMap
+static std::mt19937 rng(123456);
 
 extern int rows;         // The count of rows of the game map.
 extern int columns;      // The count of columns of the game map.
@@ -51,7 +57,14 @@ void InitGame() {
  *     01?
  */
 void ReadMap() {
-  // TODO (student): Implement me!
+  view.assign(rows, std::string(columns, '?'));
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      char ch;
+      std::cin >> ch;
+      view[i][j] = ch;
+    }
+  }
 }
 
 /**
@@ -61,10 +74,87 @@ void ReadMap() {
  * mind and make your decision here! Caution: you can only execute once in this function.
  */
 void Decide() {
-  // TODO (student): Implement me!
-  // while (true) {
-  //   Execute(0, 0);
-  // }
+  // Basic logic pass:
+  // 1) If a number cell has exactly k unknown neighbors and its value equals k, mark all neighbors.
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      if (view[i][j] >= '1' && view[i][j] <= '8') {
+        int target = view[i][j] - '0';
+        int unknown = 0;
+        std::vector<std::pair<int,int>> neigh;
+        for (int dr = -1; dr <= 1; ++dr) {
+          for (int dc = -1; dc <= 1; ++dc) {
+            if (dr == 0 && dc == 0) continue;
+            int nr = i + dr, nc = j + dc;
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= columns) continue;
+            if (view[nr][nc] == '?') { unknown++; neigh.emplace_back(nr, nc); }
+            if (view[nr][nc] == '@') { target--; }
+          }
+        }
+        if (unknown > 0 && unknown == target) {
+          auto [r, c] = neigh[0];
+          Execute(r, c, 1);
+          return;
+        }
+      }
+    }
+  }
+  // 2) If a number cell has target==0 after accounting for @, visit all unknown neighbors (take one).
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      if (view[i][j] >= '0' && view[i][j] <= '8') {
+        int target = view[i][j] - '0';
+        std::pair<int,int> cand{-1,-1};
+        for (int dr = -1; dr <= 1; ++dr) {
+          for (int dc = -1; dc <= 1; ++dc) {
+            if (dr == 0 && dc == 0) continue;
+            int nr = i + dr, nc = j + dc;
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= columns) continue;
+            if (view[nr][nc] == '@') { target--; }
+            if (view[nr][nc] == '?') { cand = {nr, nc}; }
+          }
+        }
+        if (target == 0 && cand.first != -1) {
+          Execute(cand.first, cand.second, 0);
+          return;
+        }
+      }
+    }
+  }
+  // 3) Try auto-explore on any visited non-mine cell with @ matching its number
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      if (view[i][j] >= '0' && view[i][j] <= '8') {
+        int target = view[i][j] - '0';
+        int marked = 0;
+        for (int dr = -1; dr <= 1; ++dr) {
+          for (int dc = -1; dc <= 1; ++dc) {
+            if (dr == 0 && dc == 0) continue;
+            int nr = i + dr, nc = j + dc;
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= columns) continue;
+            if (view[nr][nc] == '@') marked++;
+          }
+        }
+        if (marked == target) {
+          Execute(i, j, 2);
+          return;
+        }
+      }
+    }
+  }
+  // 4) Fallback: random unknown cell visit
+  std::vector<std::pair<int,int>> unknowns;
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      if (view[i][j] == '?') unknowns.emplace_back(i, j);
+    }
+  }
+  if (!unknowns.empty()) {
+    std::uniform_int_distribution<int> dist(0, (int)unknowns.size() - 1);
+    auto [r, c] = unknowns[dist(rng)];
+    Execute(r, c, 0);
+    return;
+  }
 }
 
 #endif
