@@ -3,6 +3,8 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <deque>
+#include <utility>
 
 /*
  * You may need to define some global variables for the information of the game map here.
@@ -28,9 +30,53 @@ int game_state;  // The state of the game, 0 for continuing, 1 for winning, -1 f
  * where X stands for a mine block and . stands for a normal block. After executing this function, your game map
  * would be initialized, with all the blocks unvisited.
  */
+// Internal representations
+static bool has_mine[35][35];
+static bool visited[35][35];
+static bool marked[35][35];
+static int mine_cnt[35][35];
+static int unvisited_safe;  // remaining non-mine cells to visit
+
+static bool in_bounds(int r, int c) { return r >= 0 && r < rows && c >= 0 && c < columns; }
+
+static int count_adj(int r, int c) {
+  int cnt = 0;
+  for (int dr = -1; dr <= 1; ++dr) {
+    for (int dc = -1; dc <= 1; ++dc) {
+      if (dr == 0 && dc == 0) continue;
+      int nr = r + dr, nc = c + dc;
+      if (in_bounds(nr, nc) && has_mine[nr][nc]) ++cnt;
+    }
+  }
+  return cnt;
+}
+
 void InitMap() {
   std::cin >> rows >> columns;
-  // TODO (student): Implement me!
+  game_state = 0;
+  total_mines = 0;
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      has_mine[i][j] = false;
+      visited[i][j] = false;
+      marked[i][j] = false;
+    }
+  }
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      char ch;
+      std::cin >> ch;
+      has_mine[i][j] = (ch == 'X');
+      if (has_mine[i][j]) ++total_mines;
+    }
+  }
+  // precompute counts
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      mine_cnt[i][j] = count_adj(i, j);
+    }
+  }
+  unvisited_safe = rows * columns - total_mines;
 }
 
 /**
@@ -63,8 +109,49 @@ void InitMap() {
  *
  * @note For invalid operation, you should not do anything.
  */
+static void try_visit(int r, int c) {
+  if (!in_bounds(r, c) || visited[r][c] || marked[r][c]) return;
+  visited[r][c] = true;
+  if (!has_mine[r][c]) {
+    --unvisited_safe;
+  }
+}
+
 void VisitBlock(int r, int c) {
-  // TODO (student): Implement me!
+  if (game_state != 0) return;
+  if (!in_bounds(r, c) || visited[r][c] || marked[r][c]) {
+    game_state = (game_state == 0 ? 0 : game_state);
+    return;
+  }
+  if (has_mine[r][c]) {
+    visited[r][c] = true;  // reveal mine
+    game_state = -1;
+    return;
+  }
+  // BFS/DFS flood fill for zero-count cells
+  std::deque<std::pair<int, int>> dq;
+  try_visit(r, c);
+  dq.emplace_back(r, c);
+  while (!dq.empty()) {
+    auto [cr, cc] = dq.front();
+    dq.pop_front();
+    if (has_mine[cr][cc]) continue;  // safety
+    if (mine_cnt[cr][cc] == 0) {
+      for (int dr = -1; dr <= 1; ++dr) {
+        for (int dc = -1; dc <= 1; ++dc) {
+          if (dr == 0 && dc == 0) continue;
+          int nr = cr + dr, nc = cc + dc;
+          if (!in_bounds(nr, nc) || marked[nr][nc]) continue;
+          if (!visited[nr][nc]) {
+            try_visit(nr, nc);
+            // Only propagate further if zero or non-mine (we visited already)
+            if (!has_mine[nr][nc]) dq.emplace_back(nr, nc);
+          }
+        }
+      }
+    }
+  }
+  if (unvisited_safe == 0) game_state = 1; else game_state = 0;
 }
 
 /**
@@ -101,7 +188,19 @@ void VisitBlock(int r, int c) {
  * @note For invalid operation, you should not do anything.
  */
 void MarkMine(int r, int c) {
-  // TODO (student): Implement me!
+  if (game_state != 0) return;
+  if (!in_bounds(r, c) || visited[r][c] || marked[r][c]) {
+    game_state = 0;
+    return;
+  }
+  if (has_mine[r][c]) {
+    marked[r][c] = true;
+    // marking doesn't change visited count
+    if (unvisited_safe == 0) game_state = 1; else game_state = 0;
+  } else {
+    // Wrong mark leads to immediate failure
+    game_state = -1;
+  }
 }
 
 /**
@@ -121,7 +220,37 @@ void MarkMine(int r, int c) {
  * And the game ends (and player wins).
  */
 void AutoExplore(int r, int c) {
-  // TODO (student): Implement me!
+  if (game_state != 0) return;
+  if (!in_bounds(r, c)) return;
+  if (!visited[r][c] || has_mine[r][c]) return;  // only on visited non-mine
+  int need = mine_cnt[r][c];
+  int marked_around = 0;
+  for (int dr = -1; dr <= 1; ++dr) {
+    for (int dc = -1; dc <= 1; ++dc) {
+      if (dr == 0 && dc == 0) continue;
+      int nr = r + dr, nc = c + dc;
+      if (in_bounds(nr, nc) && marked[nr][nc]) ++marked_around;
+    }
+  }
+  if (marked_around != need) return;  // no effect
+  // Visit all non-mine neighbors
+  for (int dr = -1; dr <= 1; ++dr) {
+    for (int dc = -1; dc <= 1; ++dc) {
+      if (dr == 0 && dc == 0) continue;
+      int nr = r + dr, nc = c + dc;
+      if (!in_bounds(nr, nc) || marked[nr][nc] || visited[nr][nc]) continue;
+      if (has_mine[nr][nc]) {
+        // Visiting a mine due to wrong marks causes failure immediately
+        visited[nr][nc] = true;
+        game_state = -1;
+        return;
+      }
+      // visit safe neighbor with flood fill behavior
+      VisitBlock(nr, nc);
+      if (game_state != 0) return;
+    }
+  }
+  if (unvisited_safe == 0) game_state = 1; else game_state = 0;
 }
 
 /**
@@ -134,7 +263,24 @@ void AutoExplore(int r, int c) {
  * @note If the player wins, we consider that ALL mines are correctly marked.
  */
 void ExitGame() {
-  // TODO (student): Implement me!
+  if (game_state == 1) {
+    std::cout << "YOU WIN!" << std::endl;
+  } else if (game_state == -1) {
+    std::cout << "GAME OVER!" << std::endl;
+  } else {
+    // Should not happen in normal flow
+    std::cout << "GAME OVER!" << std::endl;
+  }
+  int visited_non_mine = 0;
+  int marked_mine_count = 0;
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      if (visited[i][j] && !has_mine[i][j]) ++visited_non_mine;
+      if (marked[i][j] && has_mine[i][j]) ++marked_mine_count;
+    }
+  }
+  if (game_state == 1) marked_mine_count = total_mines;
+  std::cout << visited_non_mine << " " << marked_mine_count << std::endl;
   exit(0);  // Exit the game immediately
 }
 
@@ -163,7 +309,41 @@ void ExitGame() {
  * @note Use std::cout to print the game map, especially when you want to try the advanced task!!!
  */
 void PrintMap() {
-  // TODO (student): Implement me!
+  for (int i = 0; i < rows; ++i) {
+    for (int j = 0; j < columns; ++j) {
+      char out = '?';
+      if (game_state == 1) {
+        // victory: show @ for all mines, numbers for visited non-mines, ? for unvisited non-mines
+        if (has_mine[i][j]) out = '@';
+        else if (visited[i][j]) out = static_cast<char>('0' + mine_cnt[i][j]);
+        else out = '?';
+      } else if (game_state == -1) {
+        // on failure: rules per README
+        if (visited[i][j]) {
+          if (has_mine[i][j]) out = 'X';
+          else out = static_cast<char>('0' + mine_cnt[i][j]);
+        } else if (marked[i][j]) {
+          if (has_mine[i][j]) out = '@';
+          else out = 'X';  // wrong marking visualization in examples
+        } else {
+          out = '?';
+        }
+      } else {
+        // ongoing game
+        if (visited[i][j]) {
+          if (has_mine[i][j]) out = 'X';
+          else out = static_cast<char>('0' + mine_cnt[i][j]);
+        } else if (marked[i][j]) {
+          if (has_mine[i][j]) out = '@';
+          else out = 'X';
+        } else {
+          out = '?';
+        }
+      }
+      std::cout << out;
+    }
+    std::cout << std::endl;
+  }
 }
 
 #endif
