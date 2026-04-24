@@ -239,12 +239,7 @@ void AutoExplore(int r, int c) {
       if (dr == 0 && dc == 0) continue;
       int nr = r + dr, nc = c + dc;
       if (!in_bounds(nr, nc) || marked[nr][nc] || visited[nr][nc]) continue;
-      if (has_mine[nr][nc]) {
-        // Visiting a mine due to wrong marks causes failure immediately
-        visited[nr][nc] = true;
-        game_state = -1;
-        return;
-      }
+      if (has_mine[nr][nc]) continue; // do not visit mines in auto-explore
       // visit safe neighbor with flood fill behavior
       VisitBlock(nr, nc);
       if (game_state != 0) return;
